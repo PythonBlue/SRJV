@@ -74,20 +74,25 @@ def run(tmpDir, PatchImport, VerboseMode):
                 dataChunkValid = False
                 audioFile = open(filename, "rb")
                 audioRead = audioFile.read()
-                audioFile.seek(34)
+                fmtOff = DPCM._find_wav_chunk(audioRead, b'fmt ')
+                audioFile.seek(fmtOff + 10)
+                numChannels = int.from_bytes(audioFile.read(2), "little")
+                if numChannels != 1:
+                    print(f"WARNING: {filename} has {numChannels} channels (mono WAV required)")
+                audioFile.seek(fmtOff + 22)
                 bitRate = int.from_bytes(audioFile.read(2), "little") / 8
             
-                dataOff = audioRead.find(b'data')
+                dataOff = DPCM._find_wav_chunk(audioRead, b'data')
                 audioFile.seek(dataOff + 4)
                 dataSz = int.from_bytes(audioFile.read(4), "little")
 
                 finalSample = 0
-                chnkOff = audioRead.find(b'smpl')
-                if dataOff < chnkOff and chnkOff < dataOff + dataSz:
-                    chnkOff = audioRead.find(b'smpl', 0, dataOff)
-                    if chnkOff == -1:
-                        chnkOff = audioRead.find(b'smpl', dataOff + dataSz)
-                if chnkOff >= 0 and chnkOff + 64 < len(audioRead):
+                chnkOff = DPCM._find_wav_chunk(audioRead, b'smpl')
+                smplNumLoops = 0
+                if chnkOff >= 0 and chnkOff + 40 <= len(audioRead):
+                    smplNumLoops = int.from_bytes(audioRead[chnkOff + 36:chnkOff + 40], "little")
+                hasSmplLoop = smplNumLoops > 0 and chnkOff + 64 <= len(audioRead)
+                if hasSmplLoop:
                     audioFile.seek(chnkOff + 56)
                     finalSample = int.from_bytes(audioFile.read(4), "little")
                 else:
@@ -110,13 +115,17 @@ def run(tmpDir, PatchImport, VerboseMode):
                     sampleCount += 1
                     sampleIDs.append("=" + filename)
                     dataChunkList.append(dataChunkValid)
-                    audioFile.seek(24)
+                    audioFile.seek(fmtOff + 12)
                     sampleRate.append(int.from_bytes(audioFile.read(4), "little"))
                     audioFile.seek(chnkOff + 20)
-                    rootKey.append(int.from_bytes(audioFile.read(4), "little"))
-                    fineTuneResult = 1024 + round(float(int.from_bytes(audioFile.read(4), "little") / 4294967296) * 1024 / 100)
+                    smplRoot = int.from_bytes(audioFile.read(4), "little")
+                    fineTuneResult = 1024 - round(float(int.from_bytes(audioFile.read(4), "little") / 4294967296) * 1024)
+                    if fineTuneResult < 512:
+                        smplRoot += 1
+                        fineTuneResult += 1024
+                    rootKey.append(smplRoot)
                     smplVol.append(127)
-                    if chnkOff + 64 < len(audioRead):
+                    if hasSmplLoop:
                         audioFile.seek(chnkOff + 48)
                         smplStart.append(template.tell())
                         smplDelay.append(0)
@@ -124,7 +133,7 @@ def run(tmpDir, PatchImport, VerboseMode):
                         smplLoopType.append(int.from_bytes(audioFile.read(4), "little"))
                         smplLoop.append(int.from_bytes(audioFile.read(4), "little"))
                         smplEnd.append(int.from_bytes(audioFile.read(4), "little"))
-                        loopTuneResult = 1024 + round(float(int.from_bytes(audioFile.read(4), "little") / 4294967296) * 1024 / 100)
+                        loopTuneResult = 1024 + round(float(int.from_bytes(audioFile.read(4), "little") / 4294967296) * 1024)
                     else:
                         buff = int(dataSz / bitRate)
                         smplStart.append(template.tell())
@@ -174,7 +183,7 @@ def run(tmpDir, PatchImport, VerboseMode):
                                     buff = int(dataSz / bitRate)
                                     sampleFound[sampleFinder] = True
                                     
-                                    audioFile.seek(24)
+                                    audioFile.seek(fmtOff + 12)
                                     sampleRatePrep = (int.from_bytes(audioFile.read(4), "little"))
                                     if "loop_mode=loop_sustain" in RegionList[i] or "loop_mode=loop_continuous" in RegionList[i]:
                                         if "loop_type=alternate" in RegionList[i]:
@@ -279,7 +288,10 @@ def run(tmpDir, PatchImport, VerboseMode):
                 audioFile.close()
                 if "=" + filename not in sampleIDs:
                     continue
-                print(filename)
+                metaSrc = "WAV metadata (ignoring SFZ root/loop)" if dataChunkValid else "SFZ"
+                loopNames = {0: "forward", 1: "alternate", 2: "oneshot", 6: "reverse"}
+                ltName = loopNames.get(smplLoopType[sampleCount], str(smplLoopType[sampleCount]))
+                print(f"{filename} [{metaSrc}] root={rootKey[sampleCount]} loop={ltName} ({smplLoop[sampleCount]}..{smplEnd[sampleCount]})")
                 #if smplLoopType[sampleCount] == 1:
                     #print("WARNING: ping-pong looping not fully supported!")
                 if filename not in endCheck:

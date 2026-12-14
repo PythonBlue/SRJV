@@ -1,5 +1,142 @@
 # SRJV
- 
+
+Build custom **Roland SR-JV80** expansion ROM images compatible with both **JV-1080** and **JD-990** hardware (for use with the [Sector101 SR-JV ROMulator](https://www.sector101.co.uk/sr-jv-romulator.html)).
+
+---
+
+## Step-by-Step Guide: Building a Custom SR-JV80 Image
+
+### Useful tools
+
+- **Python 3** (no extra packages needed): macOS `brew install python` / Windows `winget install Python.Python.3.12` (or https://www.python.org/downloads/)
+- **Audacity** (sample rate, mono, trim, normalize, etc.): https://www.audacityteam.org/
+- **Oxo Audio Editor** (find/crossfade loop points, sample rate, mono, trim, normalize, etc.): https://oxo-music.com/products/oxo_audio_editor
+- **Endless WAV** (find/crossfade loop points, root key): https://www.bjoernbojahr.de/endlesswav.html
+- **JADE** (fast software testing before burning): https://theusualsuspects.io/downloads/jade
+
+### 1. Prepare your WAV samples
+
+For clean, universal playback on both **JV-1080** and **JD-990** (matching official Roland SR-JV80 factory cards):
+
+- **Format**: Mono WAV, **24-bit** linear PCM (32-bit int/float also supported; 16-bit works but is not recommended).
+- **Sample rate**: **32,000 Hz** (native SR-JV80 rate — best balance of quality and ROM space; other rates are pitch-compensated automatically).
+- **Normalize level**: **`-2 dBFS` to `-3 dBFS`** (avoid `0 dBFS`). Official Roland SR-JV80 waves leave ~1.5–3 dB of headroom; hotter WAVs can clip inside the JD-990's 17-bit PCM stage before the Part/Tone volume control. For warm/bass-heavy pads, `-4 dBFS` is an extra-safe target. *(Note: `DPCM.py` also automatically applies pre-emphasis and factory headroom capping on hot custom WAVs.)*
+- **Example workflows**:
+  - **Oxo Audio Editor** (all-in-one): set format to 32 kHz 24-bit, convert to mono, normalize to -3 dB, find/crossfade loop points, trim unused parts, set root key (Metadata), and save.
+  - **Audacity + Endless WAV**: in Audacity, set project rate to 32 kHz, convert to mono, trim, normalize to -3 dB, and export as **WAV 24-bit PCM**; then in Endless WAV, find/crossfade loop points, set root key, enable **"Truncate at end"**, and save (preferences: *"Reduce chunks"* checked).
+- **Limits**: max **992 KB** compressed per sample (~31 s at 32 kHz), ~**23 MB** total 24-bit WAV input, **255** multisamples (12-char names, max **16** samples per multisample).
+
+### 2. Organize your versioned folder and SFZ files
+
+Keep each iteration in its own folder under `input/` (`input/v1`, `input/v2`, ...) so you can easily compare loop points, EQ, or levels.
+
+Example folder `input/v1/` with 3 custom samples:
+
+```text
+input/v1/
+├── 001-Emu Atmos.sfz
+├── 002-Emu Orch Low.sfz
+├── 003-Emu Orch Up.sfz
+├── emu_atmos_52.wav
+├── emu_orch_lo_50.wav
+└── emu_orch_up_74.wav
+```
+
+Each SFZ filename starts with a 4-character prefix (`001-`) followed by the wave name shown on the synth (up to **12 characters**).
+
+**IMPORTANT**: Root key and loop points can come from **either** the WAV file or the `.sfz`. When a WAV contains embedded metadata, it **takes priority** over the `.sfz` for those 3 fields (`pitch_keycenter`, `loop_start`, and `loop_end`):
+
+- **WAV with embedded metadata (`pitch_keycenter`, `loop_start`, and `loop_end`)**: Your `.sfz` only needs:
+
+  **`001-Emu Atmos.sfz`**:
+  ```sfz
+  <region>
+  sample=emu_atmos_52.wav
+  lokey=0
+  hikey=127
+  ```
+
+  **`002-Emu Orch Low.sfz`**:
+  ```sfz
+  <region>
+  sample=emu_orch_lo_50.wav
+  lokey=0
+  hikey=127
+  ```
+
+  **`003-Emu Orch Up.sfz`**:
+  ```sfz
+  <region>
+  sample=emu_orch_up_74.wav
+  lokey=0
+  hikey=127
+  ```
+
+- **WAV without embedded metadata**: set `pitch_keycenter`, `loop_mode`, `loop_start`, and `loop_end` in the `.sfz`:
+
+  ```sfz
+  <region>
+  sample=emu_atmos_52.wav
+  lokey=0
+  hikey=127
+  pitch_keycenter=52
+  loop_mode=loop_continuous
+  loop_start=16004
+  loop_end=113227
+  ```
+
+> **Tip**: Run `runme.py` with `--dry-run` (`-n`) to see for each sample whether its root key and loop points were read from `[WAV metadata]` or `[SFZ]`.
+
+**Multi-region example**:
+```sfz
+<region>
+sample=arpstr841.wav
+amplitude=85.039
+lokey=0
+hikey=54
+pitch_keycenter=58
+tune=10.938
+loop_start=69
+loop_end=29222
+loop_type=alternate
+loop_mode=loop_continuous
+
+<region>
+sample=arpstr842.wav
+amplitude=90.551
+lokey=55
+hikey=60
+pitch_keycenter=65
+tune=8.984
+loop_start=92
+loop_end=20918
+loop_type=alternate
+loop_mode=loop_continuous
+```
+
+### 3. Build the ROM image
+
+```bash
+python3 runme.py -i input/v1 -o output/SRJV-v1 --dry-run # validate and encode samples without writing the output .bin
+python3 runme.py -i input/v1 -o output/SRJV-v1 # build the ROM image
+```
+
+This builds `output/SRJV-v1.bin` (`output/` is created automatically if it does not exist).
+
+CLI options:
+- `-i`, `--input <dir>`: input folder containing your `.wav` and `.sfz` files
+- `-o`, `--output <path>`: output `.bin` path (`.bin` extension is added automatically)
+- `-n`, `--dry-run`: validate and encode samples without writing the final scrambled `.bin`
+- `-v`, `--verbose`: print detailed DPCM encoding and DC-offset info
+- `-p`, `--patches`: also import SysEx patch banks from `<input>/Patches/` (`80.syx`, `990.syx`, `2080.syx`)
+
+### 4. Test and burn
+
+- **Fast software test in JADE (JD-990 emulator)**: Copy your `.bin` into JADE's `roms/` folder. Make sure the filename contains `SRJV` or `SR-JV` (e.g. `SRJV-v1.bin`) so JADE recognizes it as an SR-JV80 expansion card.
+- **Burn to hardware**: Flash `output/SRJV-v1.bin` onto your card with the Sector101 ROMulator and test on your JV-1080 and/or JD-990.
+
+---
+
 ## Info
 
 This toolkit should make it feasible to import custom samples into an SR-JV80 ROM image. To make full use of this, it's ideal you also have a way to burn the created images onto an SR-JV80 card. The recommendation is the ROMulator tool by Sector101:
@@ -12,17 +149,13 @@ In addition, experimental patch support is also included. As it is now, the form
 
 UPDATE: 1/7/2023 Out of pressure for it, the creator also caved and included a wave extractor script that also puts in the effort of converting the tables into SFZ files. Use on official ROM's at your own risk: this is included solely in order to verify the data.
 
-## Pre-requisites
-
-* Python 3
-
 ## Additional Notes About Sample Importing
 
 1. Total filesize needs to conform to the size of the ROM image, meaning ideally your sample set should be 23 MB in 24-bit PCM audio or less. The remaining space is needed for the definition tables and headers.
 
 2. Due to the ROM's being organized in 1 MB blocks, a single sample cannot be larger than exactly 992KB after compression.
 
-3. All imported audio needs to be in mono with a bitrate of 24-bit, or 32-bit linear PCM.
+3. All imported audio needs to be in mono with a bitrate of 24-bit, or 32-bit linear PCM (16-bit is supported but not recommended for quality reasons).
 
 4. If you wish to have a reverse playback variation of a multisample without needing to import duplicate samples, make sure to have "REV" in the name of the alternate sfz file. Currently the way the script works is to import both versions at once and pick one as needed to avoid too much complexity.
 
@@ -30,26 +163,9 @@ UPDATE: 1/7/2023 Out of pressure for it, the creator also caved and included a w
 
 6. There is an optional "Brighten.py" script which can be used to fix higher frequencies of wav files in advance if you decide it sounds too muddy when imported. Resulting files will be placed in a "Brighter" subdirectory and must replace the original files in their original locations when ready.
 
-## Usage
+7. If you're particularly technically savvy, an additional but optional step is to edit the headers of the included Template ROM. This will be necessary if you wish to import a recognizable card other than that ID.
 
-1. Compile all of the samples you wish to use, accompanied by an SFZ file for the sake of the multisample entries.
-
->1a. Each SFZ filename should preferably begin with "xxx-" where the x's are numbers, though anything else for the first four characters that organize them the way you wish for the ROM will do. The format also only allows up to twelve characters, so anything more than 16 characters (including the prefix) will be truncated! Additionally, the required opcodes for full use of these tools are "sample" and "hikey".
-
->1b. All samples in the SFZ files should point to WAV samples located in the same directory. As of November 30th, 2023, the 'smpl' chunk is no longer required, but it's still recommended if you want to save space on the ROM by avoiding duplicate sample table entries.
-
-2. If you're particularly technically savvy, an additional but optional step is to edit the headers of the included Template ROM. This will be necessary if you wish to import a recognizable card other than that ID.
-
-3. If you wish to import patches as well, make sure there is a SysEx bank dump of JV-2080, JD-990, and/or JV-80 presets included. These dumps should be stored in the following path relative to the samples to import: "Patches/2080.syx" for JV-2080 patches, "Patches/80.syx" for JV-80 patches, and "Patches/990.syx" for JD990 patches. Note that if you wish to import more patches than the user bank size of the model allows (64 for JV-80 and JD-990, 128 for JV-2080), you'll need to merge multiple SysEx files into one (the assumed maximum is 256).
-
-4. It should now hopefully be as simple as running "runme.py".
-
->4a. One way is to run it without arguments via Python 3, in which case you will be prompted for input folder, output filename, the option to import patches, and an option for verbose output (particularly useful if some samples report DC offset).
-
->4b. The other method is to run it in your command line tool with arguments: "runme.py -i (input folder) -o (output file) (-p) (-v)
-
-The resulting file for loading into a card via ROMulator should now be available for testing. If you're savvy enough to convert to SRX ROM's on your own as well, it's recommended you load an SRX conversion based on the additionally-created "Result.bin" into RolandCloud SRX-series VST's first in case of audio output issues, which is a very real possibility with DC offset in particular, knowing the nature of DPCM audio. If this is not an option, be sure to also check the output of the scripts, turning on verbose mode as needed in order to determine problematic samples.
-
+8. If you wish to import patches as well, make sure there is a SysEx bank dump of JV-2080, JD-990, and/or JV-80 presets included. These dumps should be stored in the following path relative to the samples to import: `Patches/2080.syx` for JV-2080 patches, `Patches/80.syx` for JV-80 patches, and `Patches/990.syx` for JD-990 patches. Note that if you wish to import more patches than the user bank size of the model allows (64 for JV-80 and JD-990, 128 for JV-2080), you'll need to merge multiple SysEx files into one (the assumed maximum is 256).
 
 ## Footnotes
 

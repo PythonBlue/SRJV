@@ -1,2 +1,7 @@
-
 .DS_Store
+__pycache__/
+Result.bin
+input/*
+!input/.keep
+output/*
+!output/.keep

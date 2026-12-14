@@ -1,4 +1,27 @@
-import sys, math, platform, os
+import sys, math, platform, os, struct
+
+def _find_wav_chunk(buf, chunk_id):
+    if buf[:4] == b'RIFF' and buf[8:12] == b'WAVE':
+        pos = 12
+        while pos + 8 <= len(buf):
+            cid = buf[pos:pos + 4]
+            sz = int.from_bytes(buf[pos + 4:pos + 8], "little")
+            if cid == chunk_id:
+                return pos
+            pos += 8 + sz + (sz & 1)
+        return -1
+    return buf.find(chunk_id)
+
+def _parse_wav_fmt(buf):
+    fmtChk = _find_wav_chunk(buf, b'fmt ')
+    if fmtChk < 0 or fmtChk + 24 > len(buf):
+        return (0, 0)
+    fmtSz = int.from_bytes(buf[fmtChk + 4:fmtChk + 8], "little")
+    audioFmt = int.from_bytes(buf[fmtChk + 8:fmtChk + 10], "little")
+    bitRate = int.from_bytes(buf[fmtChk + 22:fmtChk + 24], "little")
+    if audioFmt == 0xFFFE and fmtSz >= 40 and fmtChk + 34 <= len(buf):
+        audioFmt = int.from_bytes(buf[fmtChk + 32:fmtChk + 34], "little")
+    return (audioFmt, bitRate)
 
 def logo(x):
     if abs(x) <= 128:
@@ -57,6 +80,9 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
     
     #encode all frames except the last one
     expChecked = False
+    loopFrame = -1
+    preLoopFrameValue = 0
+    afterLoopFrameValue = 0
     for frame in range(frameCount - 1):
         maxdelta = 0
         eval1 = []
@@ -127,6 +153,8 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
         coef = 1 << exp
 
         #compute compressed sample values
+        if frame == loopFrame:
+            preLoopFrameValue = value
         for i in range(16):
             off = frame * 16 + i
             if off > smplEnd:
@@ -155,6 +183,8 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
                 loopCoef = exp
 
             value += preddelta
+        if frame == loopFrame:
+            afterLoopFrameValue = value
     #second pass: find smallest exponent in the loop
     minexp = 15
     for i in range(sampleLoop, (frameCount - 1) * 16, 16):
@@ -230,11 +260,15 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
     for i in range(min(16,end + 2)):
         off = frame * 16 + i
         if off > smplEnd:
-            sample = samples[sampleLoop + off - smplEnd]
-        sample = samples[off]
-        if (off >= sampleLoop):
-            adj = int(loopAdjust * (off - sampleLoop))
-            sample -= adj
+            if loopType == 0 and loopLength >= 4:
+                sample = samples[sampleLoop + off - smplEnd - 1]
+            else:
+                sample = samples[off]
+        else:
+            sample = samples[off]
+            if (off >= sampleLoop):
+                adj = int(loopAdjust * (off - sampleLoop))
+                sample -= adj
         delta = (sample - invalue)
         #if delta < 0:
             #delta += 1
@@ -283,6 +317,61 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
                     exp += 1
                     if 1 not in eval6 and (exp < evalCheck):
                         exp += 1
+
+    if loopType == 0 and loopLength >= 4 and loopFrame >= 0:
+        if exp < evalCheck:
+            exp = evalCheck
+        if exp > evalCheck:
+            while exp > evalCheck:
+                evalCheck = exp
+                if ((loopFrame & 1) == 0):
+                    coefs[int(loopFrame / 2)] = ((int.from_bytes(coefs[int(loopFrame / 2)],"big") & 0xf0) | exp).to_bytes(1,"big")
+                else:
+                    coefs[int(loopFrame / 2)] = ((int.from_bytes(coefs[int(loopFrame / 2)],"big") & 0x0f) | (exp << 4)).to_bytes(1,"big")
+                v = preLoopFrameValue
+                for i in range(16):
+                    off = loopFrame * 16 + i
+                    if off > smplEnd:
+                        break
+                    sample = samples[off]
+                    if (off >= sampleLoop):
+                        adj = int(loopAdjust * (off - sampleLoop))
+                        sample -= adj
+                    delta = (sample - v)
+                    if delta > (127 << exp):
+                        delta = (127 << exp)
+                    elif delta < (-128 << exp):
+                        delta = (-128 << exp)
+                    deltas[off] = (int((delta) >> exp) & 0xff).to_bytes(1,"big")
+                    qsample = int.from_bytes(deltas[off], "big")
+                    if qsample >= 128:
+                        qsample -= 256
+                    if off == sampleLoop:
+                        loopValue = v
+                        loopCoef = exp
+                    v += qsample << exp
+                value += (v - afterLoopFrameValue)
+                afterLoopFrameValue = v
+                loopDelta = (loopValue - lastSample)
+                adjust = int(loopDelta / (end + 1))
+                if (end != 0):
+                    if int(abs(loopDelta / (end + 1))) > abs(maxdelta):
+                        maxdelta = int(loopDelta / (end + 1))
+                elif int(abs(loopDelta)) > abs(maxdelta):
+                    maxdelta = int(loopDelta)
+                newExp = max(0, min(15, int(logo(maxdelta))))
+                if newExp > exp:
+                    exp = newExp
+            minexp = 15
+            for i in range(sampleLoop, (frameCount - 1) * 16, 16):
+                sampleId = i - sampleStart
+                if sampleId > smplEnd:
+                    break
+                f_idx = int(sampleId / 16)
+                c_val = int.from_bytes(coefs[int(f_idx / 2)], "big")
+                e_val = (c_val & 15) if (f_idx & 1) == 0 else ((c_val >> 4) & 15)
+                if e_val < minexp:
+                    minexp = e_val
 
     if maxexp < exp:
         maxexp = exp
@@ -387,9 +476,10 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
     pwav1 = open(fname, "rb")
     pwav2 = open(fname + ".wav", "wb")
     pwavr = pwav1.read()
-    bitRate = pwavr[34]
+    audioFmt, bitRate = _parse_wav_fmt(pwavr)
+    dataPos = _find_wav_chunk(pwavr, b'data')
     pwav1.seek(0)
-    pwav2.write(pwav1.read(pwavr.find(b'data') + 4))
+    pwav2.write(pwav1.read(dataPos + 4))
     pwavs = int.from_bytes(pwav1.read(4), "little")
     pwav2.write(pwavs.to_bytes(4, "little"))
     inbuf = []
@@ -397,11 +487,23 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
     outbuf = []
     clip = False
     clipbuf = []
+    if not ((audioFmt == 1 and bitRate in (16, 24, 32)) or (audioFmt == 3 and bitRate == 32)):
+        print("Error: unsupported WAV format or bitrate of input!")
+        pwav2.close()
+        pwav1.close()
+        os.remove(fname + ".wav")
+        return
     for i in range(int(pwavs / bitRate * 8)):
-        if bitRate == 16:
-            inread = int.from_bytes(pwav1.read(3), "little")
-            if inread >= 1 << 23:
-                inread -= (1 << 24)
+        if audioFmt == 3 and bitRate == 32:
+            fval = struct.unpack("<f", pwav1.read(4))[0]
+            if not math.isfinite(fval):
+                fval = 0.0
+            fval = max(-1.0, min(1.0, fval))
+            inbuf.append(round(fval * ((1 << 31) - 1)))
+        elif bitRate == 16:
+            inread = int.from_bytes(pwav1.read(2), "little")
+            if inread >= 1 << 15:
+                inread -= (1 << 16)
             inbuf.append(inread)
         elif bitRate == 24:
             inread = int.from_bytes(pwav1.read(3), "little")
@@ -413,28 +515,57 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
             if inread >= 1 << 31:
                 inread -= (1 << 32)
             inbuf.append(inread)
-        else:
-            print("Error: unsupported bitrate of input!")
-            return
+    fullScale = 1 << (bitRate - 1)
+    clipThreshold = fullScale * 0.90
+    targetPeak = fullScale * 0.84
+    maxIn = 0
     for i in range(len(inbuf)):
+        if abs(inbuf[i]) > maxIn:
+            maxIn = abs(inbuf[i])
         if i == 0:
             midbuf.append(round(inbuf[i]))
             clipbuf.append(round(inbuf[i]))
         else:
             midbuf.append(round((inbuf[i] * 3 - midbuf[len(midbuf) - 1]) / 3))
             clipbuf.append(round((inbuf[i] * 3 + inbuf[i - 1]) / 3))
+    sLoop = int(smplLoop)
+    sEnd = int(smplEnd)
+    wrapSeed = None
+    if loopType == 0 and 0 < sLoop < sEnd < len(midbuf):
+        loopLen = sEnd - sLoop + 1
+        ext = [midbuf[sLoop + (k % loopLen)] for k in range(16)]
+        seed = ext[-1]
+        for k in range(len(ext) - 2, -1, -1):
+            seed = round((ext[k] * 3 - seed) / 3)
+        wrapSeed = seed
+    maxOut = 0
     for i in range(len(midbuf) - 1, -1, -1):
-        if i == len(midbuf) - 1:
-            outbuf.append(round(midbuf[i]))
+        if wrapSeed is not None and i == sEnd:
+            val = round((midbuf[i] * 3 - wrapSeed) / 3)
+        elif i == len(midbuf) - 1:
+            val = round(midbuf[i])
         else:
-            outbuf.append(round((midbuf[i] * 3 - outbuf[len(outbuf) - 1]) / 3))
-            if abs(clipbuf[i] * 3 + clipbuf[i + 1]) / 3 >= (1 << (bitRate - 1)):
-                clip = True
+            val = round((midbuf[i] * 3 - outbuf[len(outbuf) - 1]) / 3)
+        outbuf.append(val)
+        if abs(val) > maxOut:
+            maxOut = abs(val)
+        if i < len(midbuf) - 1 and abs(clipbuf[i] * 3 + clipbuf[i + 1]) / 3 >= clipThreshold:
+            clip = True
+    scale = 1.0
+    if maxIn > targetPeak:
+        scale = min(scale, targetPeak / maxIn)
+    if maxOut > fullScale * 0.94:
+        scale = min(scale, (fullScale * 0.94) / maxOut)
     for i in range(len(outbuf)):
-        if bitRate == 24:
-            pwav2.write((round(outbuf[len(inbuf) - 1 - i]) & ((1 << 24) - 1)).to_bytes(3,"little"))
+        sampleOut = round(outbuf[len(inbuf) - 1 - i] * scale)
+        if audioFmt == 3 and bitRate == 32:
+            pwav2.write(struct.pack("<f", sampleOut / float(1 << 31)))
+        elif bitRate == 16:
+            pwav2.write((sampleOut & ((1 << 16) - 1)).to_bytes(2,"little"))
+        elif bitRate == 24:
+            pwav2.write((sampleOut & ((1 << 24) - 1)).to_bytes(3,"little"))
         else:
-            pwav2.write((round(outbuf[len(inbuf) - 1 - i]) & ((1 << 32) - 1)).to_bytes(4,"little"))
+            pwav2.write((sampleOut & ((1 << 32) - 1)).to_bytes(4,"little"))
     pwav2.write(pwav1.read())
     pwav2.close()
     pwav1.close()
@@ -447,11 +578,13 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
     #print(fname)
     audioFile = wav.read()
     wav.seek(0)
-    bitRate = audioFile[34]
-    if bitRate != 16 and bitRate != 24 and bitRate != 32:
-        print("Error: unsupported bitrate of input!")
+    audioFmt, bitRate = _parse_wav_fmt(audioFile)
+    if not ((audioFmt == 1 and bitRate in (16, 24, 32)) or (audioFmt == 3 and bitRate == 32)):
+        print("Error: unsupported WAV format or bitrate of input!")
+        wav.close()
+        os.remove(fname + ".wav")
         return
-    dataChk = audioFile.find(b'data')
+    dataChk = _find_wav_chunk(audioFile, b'data')
     wav.seek(dataChk + 4)
     sampleCount = int(int.from_bytes(wav.read(4), "little") / (bitRate / 8))
     wav.seek(dataChk + 4)
@@ -478,6 +611,13 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
     wavSamplesPrep = []
     wavSamples = []
     for i in range(sampleCount):
+        if audioFmt == 3 and bitRate == 32:
+            fval = struct.unpack("<f", wav.read(4))[0]
+            if not math.isfinite(fval):
+                fval = 0.0
+            fval = max(-1.0, min(1.0, fval))
+            wavSamplesPrep.append(round(fval * ((1 << 31) - 1)))
+            continue
         End1 = int.from_bytes(wav.read(1), "big")
         End2 = int.from_bytes(wav.read(1), "big")
         Endian = (End2 << 8) + End1
@@ -492,28 +632,14 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
         if Endian >= 1 << (bitRate - 1):
             Endian -= 1 << bitRate
         wavSamplesPrep.append(Endian)
-        if loopType == 1 and i >= smplEnd:
-            continue
-    for i in range(smplEnd - (smplEnd % 16)):
-        if loopType == 1:
-            wavSamplesPrep.append(0)
-        elif smplEnd + i < sampleCount:
-            End1 = int.from_bytes(wav.read(1), "big")
-            End2 = int.from_bytes(wav.read(1), "big")
-            Endian = (End2 << 8) + End1
-            End3 = 0
-            End4 = 0
-            if bitRate > 16:
-                End3 = int.from_bytes(wav.read(1), "big")
-                Endian = (End3 << 16) + (End2 << 8) + End1
-                if bitRate > 24:
-                    End4 = int.from_bytes(wav.read(1), "big")
-                    Endian = (End4 << 24) + (End3 << 16) + (End2 << 8) + End1
-            if Endian >= 1 << (bitRate - 1):
-                Endian -= 1 << bitRate
-            wavSamplesPrep.append(Endian)
+    padTarget = smplEnd + 17
+    padIdx = 0
+    while len(wavSamplesPrep) < padTarget:
+        if loopType == 0 and smplEnd > smplLoop:
+            wavSamplesPrep.append(wavSamplesPrep[smplLoop + (padIdx % (smplEnd - smplLoop + 1))])
         else:
-            wavSamplesPrep.append(wavSamplesPrep[smplLoop + i - 1])
+            wavSamplesPrep.append(0)
+        padIdx += 1
     sampleCount = len(wavSamplesPrep)
     prevDelta = 0
     Brighten = 1.0
