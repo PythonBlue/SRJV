@@ -428,7 +428,7 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
             outbuf.append(round(midbuf[i]))
         else:
             outbuf.append(round((midbuf[i] * 3 - outbuf[len(outbuf) - 1]) / 3))
-            if abs(clipbuf[i] * 3 + clipbuf[i + 1]) / 3 >= (1 << (bitRate - 1)):
+            if smplEnd < smplEnd and abs(clipbuf[i] * 3 + clipbuf[i + 1]) / 3 >= (1 << (bitRate - 1)):
                 clip = True
     for i in range(len(outbuf)):
         if bitRate == 24:

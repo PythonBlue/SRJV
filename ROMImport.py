@@ -81,17 +81,7 @@ def run(tmpDir, PatchImport, VerboseMode):
                 audioFile.seek(dataOff + 4)
                 dataSz = int.from_bytes(audioFile.read(4), "little")
 
-                finalSample = 0
-                chnkOff = audioRead.find(b'smpl')
-                if dataOff < chnkOff and chnkOff < dataOff + dataSz:
-                    chnkOff = audioRead.find(b'smpl', 0, dataOff)
-                    if chnkOff == -1:
-                        chnkOff = audioRead.find(b'smpl', dataOff + dataSz)
-                if chnkOff >= 0 and chnkOff + 64 < len(audioRead):
-                    audioFile.seek(chnkOff + 56)
-                    finalSample = int.from_bytes(audioFile.read(4), "little")
-                else:
-                    finalSample = (dataSz / bitRate)
+                finalSample = (dataSz / bitRate)
                 
                 if template.tell() + finalSample + (finalSample % 32) >= 1048576 * (newBlock + 1):
                     audioFile.close()
@@ -104,53 +94,6 @@ def run(tmpDir, PatchImport, VerboseMode):
                 template.seek(math.ceil(template.tell() / 32) * 32)
                 sampleFinder += 1
                 sampleFound.append(False)
-                
-                if chnkOff >= 0:
-                    dataChunkValid = True
-                    sampleCount += 1
-                    sampleIDs.append("=" + filename)
-                    dataChunkList.append(dataChunkValid)
-                    audioFile.seek(24)
-                    sampleRate.append(int.from_bytes(audioFile.read(4), "little"))
-                    audioFile.seek(chnkOff + 20)
-                    rootKey.append(int.from_bytes(audioFile.read(4), "little"))
-                    fineTuneResult = 1024 + round(float(int.from_bytes(audioFile.read(4), "little") / 4294967296) * 1024 / 100)
-                    smplVol.append(127)
-                    if chnkOff + 64 < len(audioRead):
-                        audioFile.seek(chnkOff + 48)
-                        smplStart.append(template.tell())
-                        smplDelay.append(0)
-                        smplStartN.append(0)
-                        smplLoopType.append(int.from_bytes(audioFile.read(4), "little"))
-                        smplLoop.append(int.from_bytes(audioFile.read(4), "little"))
-                        smplEnd.append(int.from_bytes(audioFile.read(4), "little"))
-                        loopTuneResult = 1024 + round(float(int.from_bytes(audioFile.read(4), "little") / 4294967296) * 1024 / 100)
-                    else:
-                        buff = int(dataSz / bitRate)
-                        smplStart.append(template.tell())
-                        smplDelay.append(0)
-                        smplStartN.append(0)
-                        smplLoopType.append(2)
-                        smplLoop.append(buff - 1)
-                        smplEnd.append(buff)
-                        loopTuneResult = 1024
-                    fineTune.append(fineTuneResult)
-                    loopTune.append(loopTuneResult)
-        
-                    if sampleRate[sampleCount] != romSR:
-                        pitchFix = 12 * math.log(sampleRate[sampleCount] / romSR, 2)
-                        pitchFixStep = math.floor(pitchFix)
-                        pitchFixDecim = pitchFix - pitchFixStep
-                        rootKey[sampleCount] -= pitchFixStep
-                        fineTune[sampleCount] += int(pitchFixDecim * 1024)
-                    if fineTune[sampleCount] < 0:
-                        while fineTune[sampleCount] < 0:
-                            rootKey[sampleCount] += 1
-                            fineTune[sampleCount] += 1024
-                    elif fineTune[sampleCount] >= 2048:
-                        while fineTune[sampleCount] >= 2048:
-                            rootKey[sampleCount] -= 1
-                            fineTune[sampleCount] -= 1024
                 
                 for multiname in sorted(os.listdir(os.getcwd())):
                     if multiCount == 254 : continue
