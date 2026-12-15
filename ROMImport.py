@@ -11,7 +11,7 @@ import Import80
 import Import990
 import Import2080
 
-def run(tmpDir, PatchImport, VerboseMode):
+def run(tmpDir, PatchImport, DebugMode):
     shutil.copyfile("Template.bin", "Result.bin")
     template = open("Result.bin", "rb+")
     templateCoef = open("Result.bin", "rb+")
@@ -226,7 +226,7 @@ def run(tmpDir, PatchImport, VerboseMode):
                 #if smplLoopType[sampleCount] == 1:
                     #print("WARNING: ping-pong looping not fully supported!")
                 if filename not in endCheck:
-                    DPCM.Encode(filename,smplLoopType[sampleCount],smplLoop[sampleCount],smplEnd[sampleCount],VerboseMode)
+                    DPCM.Encode(filename,smplLoopType[sampleCount],smplLoop[sampleCount],smplEnd[sampleCount],DebugMode)
 
                 endCheck.append(filename)
 

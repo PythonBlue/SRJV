@@ -34,7 +34,7 @@ def logo(x):
     else:
         return 15
     
-def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop, smplEnd, VerboseMode):
+def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop, smplEnd, DebugMode):
     value = 0
     loopValue = 0
     loopCoef = 0
@@ -50,7 +50,7 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
     loopAdjust = loopDC / loopLength
     if loopLength < 4:
         loopAdjust = 0
-    if VerboseMode: print("sample loop DC offset: " + str(loopDC) + " (adj=" + str(loopAdjust) + ")")
+    if DebugMode: print("sample loop DC offset: " + str(loopDC) + " (adj=" + str(loopAdjust) + ")")
     frameCount = math.ceil(smplEnd / 16)
     if smplEnd % 16 == 0 or int(smplEnd / 16) == int(sampleLoop / 16):
         frameCount += 1
@@ -187,7 +187,7 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
         if(exp == minexp):
             minexpcnt += 1
 
-    if VerboseMode: print("minimal exponent = " + str(minexp) + " (" + str(minexpcnt) + "x)")
+    if DebugMode: print("minimal exponent = " + str(minexp) + " (" + str(minexpcnt) + "x)")
 
     #fourth pass: compute current DC offset and print it for debugging
     decodeValue = loopValue
@@ -208,7 +208,7 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
             sample -= 256
         delta = sample << exp
         decodeValue += delta
-    if VerboseMode: print("value=" + str(value) + ", decodeValue=" + str(decodeValue))
+    if DebugMode: print("value=" + str(value) + ", decodeValue=" + str(decodeValue))
 
 
     if int(smplEnd / 16) == int(sampleLoop / 16):
@@ -251,13 +251,13 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
         
     adjust = int(loopDelta / (end + 1))
     
-    if VerboseMode: print("loop delta: " + str(loopDelta) + " (" + str((samples[sampleLoop - 1] - samples[smplEnd])) + ")")
+    if DebugMode: print("loop delta: " + str(loopDelta) + " (" + str((samples[sampleLoop - 1] - samples[smplEnd])) + ")")
     if (end != 0):
         if int(abs(loopDelta / (end + 1))) > abs(maxdelta):
             maxdelta = int(loopDelta / (end + 1))
     elif int(abs(loopDelta)) > abs(maxdelta):
         maxdelta = int(loopDelta)
-    if VerboseMode: print("loop adjust: " + str(adjust) + " over " + str(end + 1) + " samples")
+    if DebugMode: print("loop adjust: " + str(adjust) + " over " + str(end + 1) + " samples")
 
 
     #decide on coefficient
@@ -291,7 +291,7 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
     quant = int(adjust / coef * (end + 1))
     quant *= coef
     if (quant != loopDelta):
-        if VerboseMode: print("inherent DC offset: " + str(quant - loopDelta))
+        if DebugMode: print("inherent DC offset: " + str(quant - loopDelta))
     #store exponent
     if ((frame & 1) == 0):
         coefs[int(frame / 2)] = ((int.from_bytes(coefs[int(frame / 2)],"big") & 0xf0) | exp).to_bytes(1,"big")
@@ -334,7 +334,7 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
             adjSign = 1
         if (residualDC % (1 << (minexp + expa + 8)) >= 0) and residualDC != 0:
             adjustment = residualDC >> (minexp + expa)
-            if VerboseMode: print("correcting error exactly: " + str(adjustment) + " (" + str(residualDC) + ")")
+            if DebugMode: print("correcting error exactly: " + str(adjustment) + " (" + str(residualDC) + ")")
             #adjusting once per sample
             for i in range(sampleLoop, (frameCount - 1) * 16):
                 sampleId = i - sampleStart
@@ -353,7 +353,7 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
                         adjustment -= adjSign
                         residualDC -= (adjSign << (minexp + expa))
 
-            if VerboseMode: print("adjustment: " + str(adjustment))
+            if DebugMode: print("adjustment: " + str(adjustment))
 
     decodeValue = 0
     for i in range(sampleLoop, smplEnd + 1):
@@ -379,11 +379,11 @@ def DPCMEncode(coefs, deltas, samples, offset, sampleStart, loopType, sampleLoop
     #check if there is some DC offset
     if (decodeValue != 0 and smplEnd - sampleLoop > 1) and loopType == 0:
         print("DC offset: " + str(decodeValue))
-    elif VerboseMode:
+    elif DebugMode:
         print("no DC offset")
     print("")
 
-def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
+def Encode(fname, loopType, smplLoop, smplEnd, DebugMode):
     pwav1 = open(fname, "rb")
     pwav2 = open(fname + ".wav", "wb")
     pwavr = pwav1.read()
@@ -525,7 +525,7 @@ def Encode(fname, loopType, smplLoop, smplEnd, VerboseMode):
         else:
             wavSamples.append(wavSamplesPrep[i] >> (bitRate - 17))
         
-    DPCMEncode(coefs, deltas, wavSamples, 0, sampleStart, loopType, smplLoop, smplEnd, VerboseMode)
+    DPCMEncode(coefs, deltas, wavSamples, 0, sampleStart, loopType, smplLoop, smplEnd, DebugMode)
     foldersplit = "/"
     if platform.system() == "Windows":
         foldersplit = "\\"

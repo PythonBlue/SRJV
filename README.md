@@ -22,7 +22,7 @@ UPDATE: 1/7/2023 Out of pressure for it, the creator also caved and included a w
 
 2. Due to the ROM's being organized in 1 MB blocks, a single sample cannot be larger than exactly 992KB after compression.
 
-3. All imported audio needs to be in mono with a bitrate of 24-bit, or 32-bit linear PCM.
+3. All imported audio needs to be in mono with a bitrate of 24-bit, or 32-bit linear PCM (16-bit is also supported but not recommended for quality reasons).
 
 4. If you wish to have a reverse playback variation of a multisample without needing to import duplicate samples, make sure to have "REV" in the name of the alternate sfz file. Currently the way the script works is to import both versions at once and pick one as needed to avoid too much complexity.
 
@@ -40,15 +40,15 @@ UPDATE: 1/7/2023 Out of pressure for it, the creator also caved and included a w
 
 2. If you're particularly technically savvy, an additional but optional step is to edit the headers of the included Template ROM. This will be necessary if you wish to import a recognizable card other than that ID.
 
-3. If you wish to import patches as well, make sure there is a SysEx bank dump of JV-2080, JD-990, and/or JV-80 presets included. These dumps should be stored in the following path relative to the samples to import: "Patches/2080.syx" for JV-2080 patches, "Patches/80.syx" for JV-80 patches, and "Patches/990.syx" for JD990 patches. Note that if you wish to import more patches than the user bank size of the model allows (64 for JV-80 and JD-990, 128 for JV-2080), you'll need to merge multiple SysEx files into one (the assumed maximum is 256).
+3. If you wish to import patches as well, make sure there is a SysEx bank dump of JV-80, JD-990, and/or JV-2080 presets included. These dumps should be stored in the following path relative to the samples to import: "Patches/80.syx" for JV-80 patches, "Patches/990.syx" for JD990 patches, and "Patches/2080.syx" for JV-2080 patches. Note that if you wish to import more patches than the user bank size of the model allows (64 for JV-80 and JD-990, 128 for JV-2080), you'll need to merge multiple SysEx files into one (the maximum for official ROM's is 256).
 
 4. It should now hopefully be as simple as running "runme.py".
 
->4a. One way is to run it without arguments via Python 3, in which case you will be prompted for input folder, output filename, the option to import patches, and an option for verbose output (particularly useful if some samples report DC offset).
+>4a. One way is to run it without arguments via Python 3, in which case you will be prompted for input folder, output filename, the option to import patches, and an option for verbose debugging without generating a prescrambled ROM (particularly useful if some samples report DC offset).
 
->4b. The other method is to run it in your command line tool with arguments: "runme.py -i (input folder) -o (output file) (-p) (-v)
+>4b. The other method is to run it in your command line tool with arguments: "runme.py input-folder output-file (-p) (-d)"
 
-The resulting file for loading into a card via ROMulator should now be available for testing. If you're savvy enough to convert to SRX ROM's on your own as well, it's recommended you load an SRX conversion based on the additionally-created "Result.bin" into RolandCloud SRX-series VST's first in case of audio output issues, which is a very real possibility with DC offset in particular, knowing the nature of DPCM audio. If this is not an option, be sure to also check the output of the scripts, turning on verbose mode as needed in order to determine problematic samples.
+The resulting file for loading into a card via ROMulator should now be available for testing. If you're savvy enough to convert to SRX ROM's on your own as well, it's recommended you load an SRX conversion based on the additionally-created "Result.bin" into RolandCloud SRX-series VST's first in case of audio output issues, which is a very real possibility with DC offset in particular, knowing the nature of DPCM audio. If this is not an option, be sure to also check the output of the scripts, turning on debug mode as needed in order to determine problematic samples.
 
 
 ## Footnotes
