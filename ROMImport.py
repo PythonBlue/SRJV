@@ -59,7 +59,6 @@ def run(tmpDir, PatchImport, DebugMode):
     os.chdir(sourceDir)
     counter = 0
     dupCheck = []
-    dataChunkList = []
     sampleFound = []
     sampleFinder = -1
     
@@ -71,7 +70,6 @@ def run(tmpDir, PatchImport, DebugMode):
                 fineTuneResult = 1024
                 loopTuneResult = 1024
     
-                dataChunkValid = False
                 audioFile = open(filename, "rb")
                 audioRead = audioFile.read()
                 audioFile.seek(34)
@@ -111,7 +109,7 @@ def run(tmpDir, PatchImport, DebugMode):
                                 elif "=" + filename in RegionList[i] and i > 0 and  "=" + filename in RegionList[i-1]:
                                     repeatSample += 1
                                     i = min(repeatSample+i, len(RegionList)-1)
-                                if "=" + filename in RegionList[i] and dataChunkValid == False:
+                                if "=" + filename in RegionList[i]:
                                     if sampleFound[sampleFinder] == True:
                                         continue
                                     buff = int(dataSz / bitRate)
@@ -121,19 +119,11 @@ def run(tmpDir, PatchImport, DebugMode):
                                     sampleRatePrep = (int.from_bytes(audioFile.read(4), "little"))
                                     if "loop_mode=loop_sustain" in RegionList[i] or "loop_mode=loop_continuous" in RegionList[i]:
                                         if "loop_type=alternate" in RegionList[i]:
-                                            smplLoopTypePrep = (1)
+                                            smplLoopTypePrep = 1
                                         else:
-                                            reverseFind = re.findall('direction=reverse', RegionList[i])
-                                            if len(reverseFind) > 0:
-                                                smplLoopTypePrep = (6)
-                                            else:
-                                                smplLoopTypePrep = (0)
+                                            smplLoopTypePrep = 0
                                     else:
-                                        reverseFind = re.findall('direction=reverse', RegionList[i])
-                                        if len(reverseFind) > 0:
-                                            smplLoopTypePrep = (6)
-                                        else:
-                                            smplLoopTypePrep = (2)
+                                        smplLoopTypePrep = 2
                                     rootKeyFind = re.findall('pitch_keycenter=(\\d+)', RegionList[i])
                                     rootKeyPrep = 60
                                     if len(rootKeyFind) > 0:
@@ -203,11 +193,26 @@ def run(tmpDir, PatchImport, DebugMode):
                                         #continue
                                     
                                     sampleCount += 1
-                                    dataChunkList.append(dataChunkValid)
                                     sampleIDs.append("=" + filename)
                                     
                                     sampleRate.append(sampleRatePrep)
                                     smplLoopType.append(smplLoopTypePrep)
+                                    rootKey.append(rootKeyPrep)
+                                    smplStart.append(template.tell())
+                                    smplStartN.append(smplStartPrep)
+                                    smplDelay.append(smplDelayPrep)
+                                    smplLoop.append(smplLoopPrep)
+                                    smplEnd.append(smplEndPrep)
+                                    smplVol.append(smplVolPrep)
+                                    
+                                    fineTune.append(fineTuneResult)
+                                    loopTune.append(loopTuneResult)
+                                    
+                                    sampleCount += 1
+                                    sampleIDs.append("=" + filename)
+                                    
+                                    sampleRate.append(sampleRatePrep)
+                                    smplLoopType.append(6)
                                     rootKey.append(rootKeyPrep)
                                     smplStart.append(template.tell())
                                     smplStartN.append(smplStartPrep)
@@ -317,7 +322,6 @@ def run(tmpDir, PatchImport, DebugMode):
                         sampleIDList[0] = "=" + (sampleIDList[0].split("="))[1]
                         for j in range(sampleCount + 1):
                             if sampleIDList[0] == sampleIDs[j]:
-                                if dataChunkList[j] == False:
                                     volumeCheck = 127
                                     if len(re.findall("amplitude=(\\d+.?\\d*)",RegionList[i + 1])) > 0:
                                         volumeCheck = round(float(max(0,min(100,float(re.findall("amplitude=(\\d+.?\\d*)",RegionList[i + 1])[0])))) * 1.27)
@@ -336,8 +340,8 @@ def run(tmpDir, PatchImport, DebugMode):
                                             if loopTypeCheck == smplLoopType[j]:
                                                 #print("Match!")
                                                 sampleNum[i] = j
-                                else:
-                                    sampleNum[i] = j
+                                            elif loopTypeCheck == 6:
+                                                sampleNum[i] = j + 1
                                     
         
                     sampleHi = re.findall("hikey=([0-9]+)",RegionList[i + 1])

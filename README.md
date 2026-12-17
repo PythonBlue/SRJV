@@ -6,7 +6,7 @@ This toolkit should make it feasible to import custom samples into an SR-JV80 RO
 
 https://www.sector101.co.uk/sr-jv-romulator.html
 
-With enough further hacking, it is possible to load the imported multisamples as is into the RolandCloud VST's for testing.
+With enough further hacking, it is possible to load the imported multisamples as is into the RolandCloud VST's or The Usual Suspects' Jade for testing.
 
 In addition, experimental patch support is also included. As it is now, the format of the ROM suggests it usually has two different patch tables per card: what's seemingly required is the patch data that's directly compatible for, namely, the JV-80, the other known compatible patches being for the JV-2080 and, famously for SR-JV80-04, the JD-990. Currently the way patch importing works assumes any of these three models, though the creator does not guarantee the required SysEx for the JV-80 will be identical in the ROM due to inability to verify with such a synth.
 
@@ -24,7 +24,7 @@ UPDATE: 1/7/2023 Out of pressure for it, the creator also caved and included a w
 
 3. All imported audio needs to be in mono with a bitrate of 24-bit, or 32-bit linear PCM (16-bit is also supported but not recommended for quality reasons).
 
-4. If you wish to have a reverse playback variation of a multisample without needing to import duplicate samples, make sure to have "REV" in the name of the alternate sfz file. Currently the way the script works is to import both versions at once and pick one as needed to avoid too much complexity.
+4. The sample entries are the number of samples imported  multiplied by 2. This is for programming ease if you wish to play samples in reverse on the JV synthesizers, which can be achieved by implementing the "direction=reverse" opcode in an SFZ multisample.
 
 5. There can be no more than 255 multisamples in a ROM, and each multisample is limited to 16 samples.
 
